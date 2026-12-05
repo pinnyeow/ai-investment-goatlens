@@ -56,10 +56,10 @@ def test_full_builds_require_500_companies_but_small_samples_do_not(monkeypatch,
     monkeypatch.setattr(build, "build", lambda *args, **kwargs: dict(GOOD, universe=25, covered=25, fresh=25))
     monkeypatch.setattr(build, "publish_problems", lambda report, rate, min_covered: seen.append(min_covered) or [])
     monkeypatch.setattr(sys, "argv", ["lens.build", "--out", str(tmp_path), "--tickers", "AAPL"])
-    build.main()
+    assert build.main() == 0
     monkeypatch.setattr(build, "load_universe", lambda: ["AAPL"])
     monkeypatch.setattr(sys, "argv", ["lens.build", "--out", str(tmp_path)])
-    build.main()
+    assert build.main() == 0
     assert seen == [0, build.MIN_COVERED]
 
 
@@ -67,8 +67,11 @@ def test_a_failed_build_can_never_reach_the_publish_job():
     workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "nightly-snapshots.yml")
     jobs = yaml.safe_load(workflow.read_text())["jobs"]
     assert jobs["publish"]["needs"] == "build"
-    assert "always()" not in str(jobs["publish"].get("if", ""))
-    assert all("always()" not in str(step.get("if", "")) for step in jobs["build"]["steps"])
+    bypasses = ("always()", "failure()", "cancelled()", "success() ||")
+    conditions = [jobs["publish"].get("if", "")] + [step.get("if", "") for step in jobs["build"]["steps"]]
+    assert not any(b in str(c) for b in bypasses for c in conditions)
+    assert "continue-on-error" not in jobs["build"]
+    assert all("continue-on-error" not in step for step in jobs["build"]["steps"])
 
 
 def test_main_fails_with_a_readable_reason_and_keeps_yesterday(monkeypatch, tmp_path, capsys):
