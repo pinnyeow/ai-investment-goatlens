@@ -1,0 +1,19 @@
+{
+  "built_at": "2026-12-05T00:25:23+00:00",
+  "universe": 591,
+  "covered": 591,
+  "fresh": 590,
+  "stale": [
+    "MS"
+  ],
+  "missing": [],
+  "all_five_investors": 533,
+  "all_five_rate": 0.902,
+  "verdict_rate": 1.0,
+  "all_five_rate_non_financial": 0.982,
+  "by_completed_count": {
+    "5": 533,
+    "4": 54,
+    "3": 4
+  }
+}
