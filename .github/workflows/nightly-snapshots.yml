@@ -43,7 +43,9 @@ jobs:
             mkdir site
           fi
 
-      - name: Build snapshots
+      # Fails (so nothing is published and yesterday's data stays live) when
+      # tonight is much worse than normal; the reason shows in GitHub's email.
+      - name: Build snapshots (keeps yesterday's data if tonight is bad)
         working-directory: backend
         run: python -m lens.build --out ../site
 

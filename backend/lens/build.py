@@ -4,7 +4,9 @@
     python -m lens.build --out /tmp/snap --tickers AAPL,KO  # a few tickers
 
 If a ticker fails tonight, its previous snapshot (if any) is kept and marked
-stale, so a bad night at Yahoo never takes a company off the site.
+stale, so a bad night at Yahoo never takes a company off the site. If the whole
+night is clearly worse than normal (see publish_problems), the build exits
+non-zero so nothing is published and yesterday's data stays live.
 """
 
 from __future__ import annotations
@@ -156,6 +158,34 @@ def build(tickers: List[str], out: Path, pause: float, prune: bool = False) -> D
     return report
 
 
+# A night below these is not published: the job fails (GitHub emails the owner) and
+# yesterday's data stays live. Same bar as the daily smoke test.
+MIN_COVERED = 500  # full builds only; a --tickers sample is smaller by design
+MIN_VERDICT_RATE = 0.98
+MIN_ALL_FIVE_NON_FINANCIAL = 0.85
+
+
+def publish_problems(report: Dict, min_fresh_rate: float, min_covered: int = 0) -> List[str]:
+    """Reasons tonight's build is too degraded to publish (empty means publish)."""
+    problems = []
+    if report["covered"] < min_covered:
+        problems.append(f"only {report['covered']} companies covered (need {min_covered})")
+    if report["fresh"] < min_fresh_rate * report["universe"]:
+        problems.append(
+            f"only {report['fresh']} of {report['universe']} companies refreshed (need {min_fresh_rate:.0%})"
+        )
+    if report["verdict_rate"] < MIN_VERDICT_RATE:
+        problems.append(
+            f"only {report['verdict_rate']:.0%} of companies got a verdict (need {MIN_VERDICT_RATE:.0%})"
+        )
+    if report["all_five_rate_non_financial"] < MIN_ALL_FIVE_NON_FINANCIAL:
+        problems.append(
+            f"only {report['all_five_rate_non_financial']:.0%} of non-financial companies got all five "
+            f"investors (need {MIN_ALL_FIVE_NON_FINANCIAL:.0%})"
+        )
+    return problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
@@ -168,10 +198,11 @@ def main() -> int:
     # A full build owns the snapshot folder, so it removes tickers dropped from universe.txt.
     report = build(tickers, args.out, args.pause, prune=not args.tickers)
     print(json.dumps(report, indent=2))
-    if report["fresh"] < args.min_fresh_rate * report["universe"]:
-        print("Too many failures tonight; not publishing.", file=sys.stderr)
-        return 1
-    return 0
+    problems = publish_problems(report, args.min_fresh_rate, 0 if args.tickers else MIN_COVERED)
+    for problem in problems:
+        # ::error:: shows the reason on the failed run and in GitHub's failure email.
+        print(f"::error::Kept yesterday's data: {problem}", file=sys.stderr)
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":
