@@ -144,18 +144,23 @@ def _lynch_peg(m):
     points = tiered(peg, [(lambda v: v < 0.5, 35), (lambda v: v < 1.0, 25), (lambda v: v < 1.5, 10),
                           (lambda v: v < 2.0, -10)], -25)
     note = " using growth capped at 50%" if m["earnings_growth"] > 0.50 else ""
-    return points, status_for(points), f"PEG ratio {peg:.2f}{note} (under 1.0 is Lynch's sweet spot)"
+    return points, status_for(points), f"PEG ratio {peg:.2f}{note} (under 1.0 is Lynch's sweet spot){_estimated(m)}"
+
+
+def _estimated(m):
+    """Yahoo sometimes omits annual EPS; then growth comes from net income and shares."""
+    return "; EPS growth estimated from net income and shares" if m.get("eps_estimated") else ""
 
 
 def _lynch_category(m):
     if m.get("earnings_turnaround") == 1.0:
-        return 15, "pass", "Turnaround: earnings swung from loss to profit"
+        return 15, "pass", f"Turnaround: earnings swung from loss to profit{_estimated(m)}"
     if not have(m, "earnings_growth"):
         latest, oldest = m.get("eps_latest_annual"), m.get("eps_oldest_annual")
         if latest is not None and latest <= 0:
             if oldest is not None and oldest > 0:
-                return -15, "fail", "Latest fiscal year was a loss after earlier profits (Lynch avoided these)"
-            return -15, "fail", "No profits yet: Lynch avoided paying for a story without earnings"
+                return -15, "fail", f"Latest fiscal year was a loss after earlier profits (Lynch avoided these){_estimated(m)}"
+            return -15, "fail", f"No profits yet: Lynch avoided paying for a story without earnings{_estimated(m)}"
         return None
     g = m["earnings_growth"]
     if g >= 0.20:
@@ -165,8 +170,8 @@ def _lynch_category(m):
     elif g >= 0:
         points, kind = -15, "Slow grower"
     else:
-        return -15, "fail", f"Shrinking: earnings per share falling {pct(abs(g))} a year"
-    return points, status_for(points), f"{kind}: earnings per share growing {pct(g)} a year"
+        return -15, "fail", f"Shrinking: earnings per share falling {pct(abs(g))} a year{_estimated(m)}"
+    return points, status_for(points), f"{kind}: earnings per share growing {pct(g)} a year{_estimated(m)}"
 
 
 def _lynch_institutions(m):

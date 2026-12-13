@@ -117,6 +117,16 @@ def test_lynch_caps_extreme_growth_in_peg():
     assert "capped at 50%" in peg["detail"] and "0.80" in peg["detail"]
 
 
+def test_lynch_says_when_earnings_growth_is_estimated():
+    estimated = evaluate_investor("lynch", {**QUALITY_COMPANY, "eps_estimated": 1.0})
+    reported = evaluate_investor("lynch", QUALITY_COMPANY)
+    for key in ("peg_ratio", "growth_category"):
+        detail = next(c["detail"] for c in estimated["criteria"] if c["key"] == key)
+        assert "estimated from net income and shares" in detail
+        detail = next(c["detail"] for c in reported["criteria"] if c["key"] == key)
+        assert "estimated" not in detail
+
+
 def test_foreign_currency_reason_is_shown():
     na = {"book_value_per_share": "Reported in TWD, so it can't be compared with the US share price"}
     graham = evaluate_investor("graham", {**QUALITY_COMPANY, "book_value_per_share": None, "pb_ratio": None}, na)
