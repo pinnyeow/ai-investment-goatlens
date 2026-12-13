@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from datetime import date, datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 import yfinance as yf
@@ -62,6 +62,34 @@ def _cagr(values: List[Optional[float]]) -> Optional[float]:
     if newest <= 0 or oldest <= 0:
         return None
     return (newest / oldest) ** (1 / years) - 1
+
+
+def annual_eps(income: Optional[pd.DataFrame], balance: Optional[pd.DataFrame]) -> Tuple[List[float], bool]:
+    """Annual EPS, newest first, and whether it had to be estimated.
+
+    Uses Yahoo's reported Diluted/Basic EPS when it has at least two years. Yahoo
+    sometimes leaves those rows out while still reporting net income and the
+    year-end share count, so then EPS is net income / shares for each fiscal year
+    both cover. The estimate stops at the first missing year, because growth is
+    measured per year and a skipped year would stretch the period. Never mixes the
+    two methods in one history.
+    """
+    reported = [v for v in _row(income, "Diluted EPS", "Basic EPS") if v is not None]
+    if len(reported) >= 2:
+        return reported, False
+    if income is None or income.empty or balance is None or balance.empty:
+        return [], False
+    net_income = next((n for n in ("Net Income Common Stockholders", "Net Income") if n in income.index), None)
+    if net_income is None or "Ordinary Shares Number" not in balance.index:
+        return [], False
+    points: List[float] = []
+    for year in sorted(income.columns, reverse=True):
+        earned = _num(income.at[net_income, year])
+        shares = _num(balance.at["Ordinary Shares Number", year]) if year in balance.columns else None
+        if earned is None or not shares or shares <= 0:
+            break
+        points.append(earned / shares)
+    return points, bool(points)
 
 
 def _ratio(numerator: Optional[float], denominator: Optional[float]) -> Optional[float]:
@@ -128,7 +156,6 @@ def fetch_company(ticker: str, market_returns: Optional[pd.Series] = None) -> Di
     dividends = tk.dividends
 
     revenue = _row(income, "Total Revenue", "Operating Revenue")
-    eps_history = _row(income, "Diluted EPS", "Basic EPS")
     operating_income = _row(income, "Operating Income", "EBIT")
     ebit = _first(_row(income, "EBIT", "Operating Income"))
     tax_rate = _first(_row(income, "Tax Rate For Calcs"))
@@ -169,8 +196,9 @@ def fetch_company(ticker: str, market_returns: Optional[pd.Series] = None) -> Di
     ]
     op_margins = [m for m in op_margins if m is not None]
 
-    # Earnings growth: annual diluted EPS growth across the years Yahoo reports.
-    eps_points = [v for v in eps_history if v is not None]
+    # Earnings growth: annual diluted EPS growth across the years Yahoo reports
+    # (estimated from net income and shares when Yahoo omits EPS).
+    eps_points, eps_estimated = annual_eps(income, balance)
     earnings_growth = _cagr(eps_points)
     earnings_turnaround = (
         1.0 if len(eps_points) >= 2 and eps_points[-1] <= 0 < eps_points[0] else None
@@ -210,6 +238,7 @@ def fetch_company(ticker: str, market_returns: Optional[pd.Series] = None) -> Di
         "earnings_growth": earnings_growth,
         "eps_latest_annual": eps_points[0] if eps_points else None,
         "eps_oldest_annual": eps_points[-1] if len(eps_points) >= 2 else None,
+        "eps_estimated": 1.0 if eps_estimated else None,  # Lynch says so in his checks
         # Used instead of debt-to-equity when equity is negative (e.g. after big buybacks).
         "net_debt_to_ebitda": _ratio(net_debt, ebitda) if ebitda and ebitda > 0 else None,
         "earnings_turnaround": earnings_turnaround,
