@@ -159,8 +159,8 @@ def _lynch_category(m):
         latest, oldest = m.get("eps_latest_annual"), m.get("eps_oldest_annual")
         if latest is not None and latest <= 0:
             if oldest is not None and oldest > 0:
-                return -15, "fail", "Latest fiscal year was a loss after earlier profits (Lynch avoided these)"
-            return -15, "fail", "No profits yet: Lynch avoided paying for a story without earnings"
+                return -15, "fail", f"Latest fiscal year was a loss after earlier profits (Lynch avoided these){_estimated(m)}"
+            return -15, "fail", f"No profits yet: Lynch avoided paying for a story without earnings{_estimated(m)}"
         return None
     g = m["earnings_growth"]
     if g >= 0.20:

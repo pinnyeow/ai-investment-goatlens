@@ -77,11 +77,17 @@ def annual_eps(income: Optional[pd.DataFrame], balance: Optional[pd.DataFrame]) 
     reported = [v for v in _row(income, "Diluted EPS", "Basic EPS") if v is not None]
     if len(reported) >= 2:
         return reported, False
+    estimated = _estimated_eps(income, balance)
+    # A single reported year still shows a loss; keep it if there is no estimate.
+    return (estimated, True) if estimated else (reported, False)
+
+
+def _estimated_eps(income: Optional[pd.DataFrame], balance: Optional[pd.DataFrame]) -> List[float]:
     if income is None or income.empty or balance is None or balance.empty:
-        return [], False
+        return []
     net_income = next((n for n in ("Net Income Common Stockholders", "Net Income") if n in income.index), None)
     if net_income is None or "Ordinary Shares Number" not in balance.index:
-        return [], False
+        return []
     points: List[float] = []
     for year in sorted(income.columns, reverse=True):
         earned = _num(income.at[net_income, year])
@@ -89,7 +95,7 @@ def annual_eps(income: Optional[pd.DataFrame], balance: Optional[pd.DataFrame]) 
         if earned is None or not shares or shares <= 0:
             break
         points.append(earned / shares)
-    return points, bool(points)
+    return points
 
 
 def _ratio(numerator: Optional[float], denominator: Optional[float]) -> Optional[float]:

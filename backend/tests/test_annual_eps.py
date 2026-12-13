@@ -44,6 +44,16 @@ def test_estimate_stops_at_a_gap_instead_of_stretching_the_growth_period():
     assert estimated is True and len(points) == 1
 
 
+def test_a_single_reported_year_is_kept_when_there_is_nothing_to_estimate_from():
+    income = frame({"Diluted EPS": [-1.5, None, None, None]})
+    assert annual_eps(income, None) == ([-1.5], False)
+
+
+def test_estimate_needs_the_newest_year_on_both_statements():
+    balance = BALANCE.drop(columns=[YEARS[0]])
+    assert annual_eps(INCOME_WITHOUT_EPS, balance) == ([], False)
+
+
 def test_no_history_without_net_income_or_shares():
     assert annual_eps(INCOME_WITHOUT_EPS, frame({"Share Issued": [1e9] * 4})) == ([], False)
     assert annual_eps(None, BALANCE) == ([], False)
