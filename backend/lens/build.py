@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List
+from typing import Any, Dict, List
 
 from lens.investors import INVESTORS, consensus, evaluate_investor, moat_trend
 
@@ -93,19 +94,39 @@ def analyze(company: Dict) -> Dict:
     }
 
 
+def invalid_numbers(value: Any, where: str = "") -> List[str]:
+    """Paths of NaN/infinite numbers, which the website cannot send as JSON."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return [f"{where} is {value}"]
+    if isinstance(value, dict):
+        return [p for k, v in value.items() for p in invalid_numbers(v, f"{where}.{k}" if where else str(k))]
+    if isinstance(value, list):
+        return [p for i, v in enumerate(value) for p in invalid_numbers(v, f"{where}[{i}]")]
+    return []
+
+
+def _write(path: Path, snapshot: Dict) -> None:
+    # allow_nan=False: the same strict JSON the website sends, so a bad number fails here, not live.
+    path.write_text(json.dumps(snapshot, separators=(",", ":"), allow_nan=False))
+
+
 def build(tickers: List[str], out: Path, pause: float, prune: bool = False) -> Dict:
     from lens.data import fetch_company, fetch_market_returns
 
     out.mkdir(parents=True, exist_ok=True)
     (out / "snapshots").mkdir(exist_ok=True)
     market = fetch_market_returns()
-    fresh, stale, missing = [], [], []
+    fresh, stale, missing, invalid = [], [], [], []
     index = []
     for i, ticker in enumerate(tickers, 1):
         path = out / "snapshots" / f"{ticker}.json"
         try:
             snapshot = analyze(fetch_company(ticker, market))
-            path.write_text(json.dumps(snapshot, separators=(",", ":")))
+            bad = invalid_numbers(snapshot)
+            if bad:
+                invalid.append(f"{ticker}: {', '.join(bad)}")
+                raise ValueError(f"numbers the website cannot show: {', '.join(bad)}")
+            _write(path, snapshot)
             fresh.append(ticker)
         except Exception as exc:  # keep yesterday's snapshot if there is one
             print(f"[{i}/{len(tickers)}] {ticker}: {type(exc).__name__}: {str(exc)[:120]}", file=sys.stderr)
@@ -114,7 +135,11 @@ def build(tickers: List[str], out: Path, pause: float, prune: bool = False) -> D
                 continue
             snapshot = json.loads(path.read_text())
             snapshot["stale"] = True
-            path.write_text(json.dumps(snapshot, separators=(",", ":")))
+            bad = invalid_numbers(snapshot)
+            if bad:  # yesterday is unusable too; the night is held back below
+                invalid.append(f"{ticker}: {', '.join(bad)}")
+            else:
+                _write(path, snapshot)
             stale.append(ticker)
         index.append({
             "ticker": snapshot["ticker"],
@@ -145,6 +170,7 @@ def build(tickers: List[str], out: Path, pause: float, prune: bool = False) -> D
         "fresh": len(fresh),
         "stale": stale,
         "missing": missing,
+        "invalid": invalid,
         "all_five_investors": full,
         "all_five_rate": round(full / covered, 3) if covered else 0,
         # Gates: every company gets a verdict; non-financial companies get all five
@@ -153,8 +179,9 @@ def build(tickers: List[str], out: Path, pause: float, prune: bool = False) -> D
         "all_five_rate_non_financial": round(industrial_full / len(industrial), 3) if industrial else 0,
         "by_completed_count": dict(Counter(item["complete"] for item in index)),
     }
-    (out / "index.json").write_text(json.dumps(sorted(index, key=lambda x: x["ticker"]), separators=(",", ":")))
-    (out / "coverage.json").write_text(json.dumps(report, indent=2))
+    (out / "index.json").write_text(
+        json.dumps(sorted(index, key=lambda x: x["ticker"]), separators=(",", ":"), allow_nan=False))
+    (out / "coverage.json").write_text(json.dumps(report, indent=2, allow_nan=False))
     return report
 
 
@@ -183,6 +210,10 @@ def publish_problems(report: Dict, min_fresh_rate: float, min_covered: int = 0) 
             f"only {report['all_five_rate_non_financial']:.0%} of non-financial companies got all five "
             f"investors (need {MIN_ALL_FIVE_NON_FINANCIAL:.0%})"
         )
+    if report.get("invalid"):
+        bad = report["invalid"]
+        who = "1 company has" if len(bad) == 1 else f"{len(bad)} companies have"
+        problems.append(f"{who} numbers the website cannot show, e.g. " + "; ".join(bad[:3]))
     return problems
 
 
