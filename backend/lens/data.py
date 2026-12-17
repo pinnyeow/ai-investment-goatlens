@@ -117,6 +117,17 @@ def _dividend_streak(dividends: pd.Series) -> int:
     return streak
 
 
+def one_year_return(history: pd.DataFrame) -> Optional[float]:
+    """Total return over the last 252 complete trading days. Yahoo sometimes ends
+    the history with an incomplete row (no adjusted close yet); like the price
+    chart, use only complete rows rather than producing NaN."""
+    closes = history["Adj Close"].dropna() if "Adj Close" in history else pd.Series(dtype=float)
+    if len(closes) <= 252:
+        return None
+    return float(closes.iloc[-1] / closes.iloc[-253] - 1)
+
+
+
 def _daily_returns(history: pd.DataFrame) -> pd.Series:
     closes = history["Adj Close"] if "Adj Close" in history else history["Close"]
     closes.index = closes.index.tz_localize(None).normalize()
@@ -218,10 +229,7 @@ def fetch_company(ticker: str, market_returns: Optional[pd.Series] = None) -> Di
     dividend_rate = _num(info.get("dividendRate"))
     returns = _daily_returns(history.tail(253)) if not history.empty else pd.Series(dtype=float)
     volatility = float(returns.std() * math.sqrt(252)) if len(returns) > 100 else None
-    one_year_return = None
-    if len(history) > 252:
-        closes = history["Adj Close"]
-        one_year_return = float(closes.iloc[-1] / closes.iloc[-253] - 1)
+    past_year_return = one_year_return(history)
     correlation = None
     if market_returns is not None and len(returns) > 100:
         joined = pd.concat([returns, market_returns], axis=1, join="inner").dropna()
@@ -269,7 +277,7 @@ def fetch_company(ticker: str, market_returns: Optional[pd.Series] = None) -> Di
         "consecutive_dividend_years": float(_dividend_streak(dividends)),
         "beta": _num(info.get("beta")),
         "volatility_252d": volatility,
-        "realized_total_return_252d": one_year_return,
+        "realized_total_return_252d": past_year_return,
         "correlation_sp500": correlation,
     }
 
